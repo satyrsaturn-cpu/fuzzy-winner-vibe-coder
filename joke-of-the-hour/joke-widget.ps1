@@ -34,41 +34,47 @@ $jokes = @'
 
 $window = [Windows.Markup.XamlReader]::Parse(@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        Title="Анекдот часа" Width="248" SizeToContent="Height"
+        Title="Анекдоты" Width="248" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" FontFamily="Segoe UI"
         Foreground="#F3F4FB" UseLayoutRounding="True">
-  <Border Name="PhotoBorder" BorderBrush="#4B5570" BorderThickness="1" CornerRadius="16">
-    <Border Background="#A3101320" CornerRadius="15" Padding="12">
-    <StackPanel>
-      <DockPanel Name="Header" Background="Transparent" Margin="0,0,0,9">
-        <DockPanel.Resources>
+        <Window.Resources>
           <Style x:Key="Tool" TargetType="{x:Type ButtonBase}" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
             <Setter Property="Width" Value="24"/><Setter Property="Height" Value="24"/>
             <Setter Property="Margin" Value="2,0,0,0"/>
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="13"/>
-            <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#354054"/>
+            <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#66595967"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="{x:Type ButtonBase}">
-              <Border Background="{TemplateBinding Background}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+              <Border CornerRadius="9" Background="{TemplateBinding Background}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
             </ControlTemplate></Setter.Value></Setter>
             <Style.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#4C5971"/></Trigger>
-              <Trigger Property="ToggleButton.IsChecked" Value="True"><Setter Property="Background" Value="#555BA1"/></Trigger>
+              <Trigger Property="ToggleButton.IsChecked" Value="True"><Setter Property="Background" Value="#7560AD"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#64708C"/></Trigger>
             </Style.Triggers>
           </Style>
-        </DockPanel.Resources>
+        </Window.Resources>
+  <Border Name="PhotoBorder" BorderBrush="#99797689" BorderThickness="1" CornerRadius="20">
+    <Border Background="#C3201E27" CornerRadius="19" Padding="13">
+    <StackPanel>
+      <DockPanel Name="Header" Background="Transparent" Margin="0,0,0,9">
         <Button Name="CloseButton" DockPanel.Dock="Right" Style="{StaticResource Tool}" Content="&#xE711;" ToolTip="Свернуть в трей" AutomationProperties.Name="Свернуть в трей"/>
-        <ToggleButton Name="PinButton" DockPanel.Dock="Right" Style="{StaticResource Tool}" Content="&#xE718;" IsChecked="True" ToolTip="Поверх всех окон" AutomationProperties.Name="Поверх всех окон"/>
         <Button Name="RefreshJoke" DockPanel.Dock="Right" Style="{StaticResource Tool}" Content="&#xE72C;" ToolTip="Обновить анекдот" AutomationProperties.Name="Обновить анекдот"/>
-        <TextBlock Text="Анекдот часа" Foreground="#B7C7FF" FontSize="15" FontWeight="SemiBold"
+        <TextBlock Text="Анекдоты" Foreground="#F5EFF8" FontSize="15" FontWeight="SemiBold"
                    VerticalAlignment="Center"/>
       </DockPanel>
       <TextBlock Name="JokeText" TextWrapping="Wrap" FontSize="15" LineHeight="20"
                  AutomationProperties.LiveSetting="Polite"/>
-      <StackPanel Orientation="Horizontal"><Button Name="SpeakJoke" FontFamily="Segoe MDL2 Assets" FontSize="14" Width="29" Margin="0,10,0,0" Background="#354054" Foreground="White" Content="&#xE767;" ToolTip="Озвучить анекдот" AutomationProperties.Name="Озвучить анекдот"/><Button Name="SaveJoke" Content="В избранное" Padding="5,3" Margin="6,10,0,0"/></StackPanel><TextBlock Name="NextHour" Margin="0,15,0,0" Foreground="#B9C1D5" FontSize="12"
-                 TextWrapping="Wrap"/>
+      <Border BorderBrush="#558D8995" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,8,0,0">
+        <DockPanel>
+          <Button Name="SaveJoke" DockPanel.Dock="Right" Style="{StaticResource Tool}" Width="36" Height="29" FontFamily="Segoe UI Symbol" FontSize="19" Content="☆" ToolTip="В избранное" AutomationProperties.Name="Добавить в избранное"/>
+          <StackPanel Orientation="Horizontal">
+            <ToggleButton Name="LikeJoke" Style="{StaticResource Tool}" Width="36" Height="29" FontFamily="Segoe UI Emoji" FontSize="17" Content="😂" ToolTip="Больше похожих" AutomationProperties.Name="Больше похожих"/>
+            <ToggleButton Name="DislikeJoke" Style="{StaticResource Tool}" Width="36" Height="29" FontFamily="Segoe UI Emoji" FontSize="17" Content="💩" ToolTip="Меньше похожих" AutomationProperties.Name="Меньше похожих"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
     </StackPanel>
     </Border>
   </Border>
@@ -93,7 +99,6 @@ $window.Left = [Math]::Max($workArea.Left, $workArea.Right - $window.Width - 24)
 $window.Top = $workArea.Top + 24
 $header = $window.FindName('Header')
 $jokeText = $window.FindName('JokeText')
-$nextHourText = $window.FindName('NextHour')
 
 Add-Type -AssemblyName System.Net.Http
 $client = [Net.Http.HttpClient]::new()
@@ -116,7 +121,7 @@ function Save-CurrentJoke {
             $addition = if ($saved) { $separator + $entry } else { $entry }
             [IO.File]::AppendAllText($favoriteFile, $addition, [Text.Encoding]::UTF8)
         }
-        $saveButton.Content = 'Сохранено ✓'
+        $saveButton.Content = '★'
         $saveButton.IsEnabled = $false
     } catch {
         [void][Windows.MessageBox]::Show($_.Exception.Message, 'Не удалось сохранить анекдот')
@@ -135,39 +140,67 @@ function Start-WidgetFade($Element, [double]$From) {
 }
 $window.Add_IsVisibleChanged({ if ($window.IsVisible) { Start-WidgetFade $window 0.35 } })
 
-$speech = @{ Voice = $null; Playing = $false }
-$speakButton = $window.FindName('SpeakJoke')
-function Reset-SpeechButton {
-    $speech.Playing = $false
-    $speakButton.Content = [string][char]0xE767
-    $speakButton.ToolTip = 'Озвучить анекдот'
-    [Windows.Automation.AutomationProperties]::SetName($speakButton, $speakButton.ToolTip)
+$ratingsFile = Join-Path $favoriteDir 'reactions.jsonl'
+$votes = @{}
+$weights = @{}
+$like = $window.FindName('LikeJoke')
+$dislike = $window.FindName('DislikeJoke')
+$topics = @{
+    work='работ|начальник|офис|директор|собеседован'
+    pets='собак|кошк|котик|попугай|такс[ауы]'
+    tech='компьютер|парол|интернет|программист|ноутбук'
+    family='муж |жена|жены|супруг|тёща|ребёнок|родител'
+    food='ужин|обед|завтрак|ресторан|официант|пицц|повар'
+    school='школ|учител|ученик|уроке|студент|экзамен'
 }
-function Stop-JokeSpeech {
-    if ($speech.Playing) {
-        try { [void]$speech.Voice.Speak('', 3) } finally { Reset-SpeechButton }
+function Get-Features([string]$Text) {
+    foreach ($topic in $topics.Keys) { if ($Text -match $topics[$topic]) { "topic-$topic" } }
+    [regex]::Matches($Text.ToLowerInvariant(),'[а-яёa-z]{5,}') | ForEach-Object {
+        $_.Value.Substring(0,5)
+    } | Where-Object { $_ -notin 'котор','после','потом','когда','тольк','можно','этого','сказа','потому','теперь' } | Sort-Object -Unique
+}
+function Apply-Reaction($record) {
+    $old = [int]$votes[$record.key]
+    foreach ($feature in $record.features) {
+        $weights[$feature] = [int]$weights[$feature] + [int]$record.vote - $old
     }
+    $votes[$record.key] = [int]$record.vote
 }
-$speakButton.Add_Click({
-    try {
-        if ($speech.Playing) { Stop-JokeSpeech; return }
-        if (!$speech.Voice) {
-            $voice = New-Object -ComObject SAPI.SpVoice
-            $russian = $voice.GetVoices('Language=419', '')
-            if (!$russian.Count) { throw 'Добавьте русский голос в параметрах речи Windows.' }
-            $voice.Voice = $russian.Item(0)
-            $speech.Voice = $voice
+function Read-Reactions {
+    if ([IO.File]::Exists($ratingsFile)) {
+        foreach ($line in [IO.File]::ReadLines($ratingsFile)) {
+            try { Apply-Reaction (ConvertFrom-Json $line -ErrorAction Stop) } catch { continue }
         }
-        [void]$speech.Voice.Speak($jokeText.Text, 17)
-        $speech.Playing = $true
-        $speakButton.Content = [string][char]0xE71A
-        $speakButton.ToolTip = 'Остановить озвучку'
-        [Windows.Automation.AutomationProperties]::SetName($speakButton, $speakButton.ToolTip)
-    } catch {
-        Reset-SpeechButton
-        [void][Windows.MessageBox]::Show($_.Exception.Message, 'Не удалось включить озвучку')
     }
-})
+}
+function Set-Reaction([int]$Vote) {
+    $key = Get-JokeKey $jokeText.Text
+    if ($votes[$key] -eq $Vote) { $Vote = 0 }
+    $record = @{ key=$key; vote=$Vote; features=@(Get-Features $jokeText.Text) }
+    try {
+        $line = ConvertTo-Json $record -Compress
+        [IO.File]::AppendAllText($ratingsFile, $line + [Environment]::NewLine)
+        Apply-Reaction $record
+    } catch { [void][Windows.MessageBox]::Show($_.Exception.Message, 'Не удалось сохранить оценку') }
+    $like.IsChecked = $votes[$key] -eq 1
+    $dislike.IsChecked = $votes[$key] -eq -1
+}
+$like.Add_Click({ Set-Reaction 1 })
+$dislike.Add_Click({ Set-Reaction -1 })
+function Select-Preferred($Candidates) {
+    $best = $null
+    $highest = [double]::NegativeInfinity
+    foreach ($text in $Candidates) {
+        if ($shown.Contains((Get-JokeKey $text))) { continue }
+        $score = 0
+        foreach ($feature in (Get-Features $text)) {
+            $multiplier = if ($feature.StartsWith('topic-')) { 3 } else { 1 }
+            $score += $multiplier * [int]$weights[$feature]
+        }
+        if ($score -gt $highest) { $best = $text; $highest = $score }
+    }
+    $best
+}
 $historyFile = Join-Path $favoriteDir 'shown-v1.txt'
 $shown = [Collections.Generic.HashSet[string]]::new()
 function Read-ShownHistory {
@@ -181,23 +214,62 @@ function Get-JokeKey([string]$Text) {
     try { [Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($normalized))) }
     finally { $sha.Dispose() }
 }
+$reserveFile = Join-Path $favoriteDir 'reserve.json'
+$reserveLimit = 15
+$offlineFile = Join-Path $PSScriptRoot 'offline-jokes.json'
+if ([IO.File]::Exists($offlineFile)) {
+    try { $jokes = @(([IO.File]::ReadAllText($offlineFile) | ConvertFrom-Json)) + $jokes }
+    catch { Write-Debug $_.Exception.Message }
+}
+$cursorFile = Join-Path $favoriteDir 'archive-cursor.txt'
+$state.ArchiveCursor = [long]::MaxValue
+if (!$Verify -and !$StartupTest -and [IO.File]::Exists($cursorFile)) {
+    $savedCursor = 0L
+    if ([long]::TryParse([IO.File]::ReadAllText($cursorFile), [ref]$savedCursor) -and $savedCursor -gt 0) {
+        $state.ArchiveCursor = $savedCursor
+    }
+}
+$state.RetryAfter = [DateTimeOffset]::MinValue
+function Add-ReserveJoke([string]$Body) {
+    if (!$Body -or $queue.Count -ge $reserveLimit) { return }
+    $key = Get-JokeKey $Body
+    if (!$shown.Contains($key) -and $seen.Add($key)) { $queue.Enqueue($Body) }
+}
+function Read-Reserve {
+    if ($StartupTest -or ![IO.File]::Exists($reserveFile)) { return }
+    try {
+        $items = [IO.File]::ReadAllText($reserveFile) | ConvertFrom-Json
+        foreach ($item in $items) { if ($item -is [string]) { Add-ReserveJoke $item } }
+    } catch { Write-Debug $_.Exception.Message }
+}
+function Save-Reserve {
+    if ($StartupTest) { return }
+    try {
+        [void][IO.Directory]::CreateDirectory($favoriteDir)
+        $json = ConvertTo-Json -InputObject ($queue.ToArray()) -Compress
+        [IO.File]::WriteAllText("$reserveFile.tmp", $json)
+        if ([IO.File]::Exists($reserveFile)) {
+            [IO.File]::Replace("$reserveFile.tmp",$reserveFile,"$reserveFile.bak")
+        } else { [IO.File]::Move("$reserveFile.tmp",$reserveFile) }
+    } catch { Write-Debug $_.Exception.Message }
+}
 function Show-NextJoke {
-    Stop-JokeSpeech
-    $candidate = $null
-    while ($queue.Count) {
-        $text = $queue.Dequeue()
-        if (!$shown.Contains((Get-JokeKey $text))) { $candidate = $text; break }
-    }
+
+    $candidate = Select-Preferred $queue
     $state.Online = [bool]$candidate
-    if (!$candidate) {
-        $unused = @($jokes | Where-Object { !$shown.Contains((Get-JokeKey $_)) })
-        if ($unused.Count) { $candidate = Get-Random -InputObject $unused }
+    if ($candidate) {
+        $remaining = @($queue | Where-Object { $_ -cne $candidate })
+        $queue.Clear()
+        foreach ($other in $remaining) { $queue.Enqueue($other) }
+    } else {
+        $candidate = Select-Preferred (Get-Random -InputObject $jokes -Count $jokes.Count)
     }
-    $saveButton.Content = 'В избранное'
-    $saveButton.IsEnabled = $speakButton.IsEnabled = [bool]$candidate
+    $like.IsChecked = $dislike.IsChecked = $false
+    $saveButton.Content = '☆'
+    $saveButton.IsEnabled = $like.IsEnabled = $dislike.IsEnabled = [bool]$candidate
     Start-WidgetFade $jokeText 0.3
     if (!$candidate) {
-        $jokeText.Text = 'Пока нет новых анекдотов.'
+        $jokeText.Text = if ($state.FetchFailed) { 'Не удалось загрузить анекдоты. Нажми обновить, чтобы повторить.' } else { 'В подборке нет непрочитанных анекдотов. Попробуй обновить.' }
         return
     }
     $key = Get-JokeKey $candidate
@@ -206,6 +278,7 @@ function Show-NextJoke {
         [IO.File]::AppendAllText($historyFile, $key + [Environment]::NewLine)
     }
     [void]$shown.Add($key)
+    if ($state.Online) { Save-Reserve }
     $jokeText.Text = $candidate
 }
 
@@ -216,72 +289,84 @@ function Add-FeedPage([string]$Page) {
         if ($body -match '<a\b') { continue }
         $body = $body -replace '<br\s*/?>', [Environment]::NewLine
         $body = [Net.WebUtility]::HtmlDecode(($body -replace '<[^>]+>', '')).Trim()
-        if ($body.Length -ge 15 -and $body.Length -le 650 -and !$shown.Contains((Get-JokeKey $body)) -and $seen.Add($body)) {
-            $queue.Enqueue($body)
+        if ($body.Length -ge 15 -and $body.Length -le 650) {
+            Add-ReserveJoke $body
         }
     }
 }
 
 function Update-Joke([DateTimeOffset]$Now) {
     $hour = [long][Math]::Floor($Now.ToUnixTimeSeconds() / 3600)
-    if ($state.Hour -ne $hour) {
+    if ($state.Hour -ne $hour -and ($window.IsVisible -or $state.Hour -eq -1 -or $Verify -or $StartupTest)) {
         $state.Hour = $hour
-        $nextHourText.Text = 'Следующий в ' + [DateTimeOffset]::FromUnixTimeSeconds(($hour + 1) * 3600).ToLocalTime().ToString('HH:mm')
-        if ($Verify -or $StartupTest) { Show-NextJoke; return }
-        Stop-JokeSpeech
-        $jokeText.Text = 'Ищу новый анекдот…'
-        $saveButton.IsEnabled = $speakButton.IsEnabled = $false
-        $window.FindName('RefreshJoke').IsEnabled = $false
+        Show-NextJoke
+    }
+    if ($Verify -or $StartupTest) { return }
+    if (!$state.Request -and $queue.Count -lt 5 -and $Now -ge $state.RetryAfter) {
         $state.Cursor = [long]::MaxValue
         $state.Request = $client.GetStringAsync('https://t.me/s/baneksru')
         $state.Pages = 0
+        $state.Backup = $false
+        $state.FetchFailed = $false
     }
     if (!$state.Request -or !$state.Request.IsCompleted) { return }
     try {
         $page = $state.Request.GetAwaiter().GetResult()
-        if ($state.Pages -eq 0 -and $page.Contains('tgme_widget_message_text')) { $queue.Clear(); $seen.Clear() }
-        Add-FeedPage $page
+
+        if ($state.Backup) {
+            $article = [regex]::Match($page, '(?is)<article\b[^>]*>.*?<p\b[^>]*>(.*?)</p>')
+            $body = $article.Groups[1].Value -replace '<br\s*/?>', [Environment]::NewLine
+            $body = [Net.WebUtility]::HtmlDecode(($body -replace '<[^>]+>', '')).Trim()
+            Add-ReserveJoke $body
+        } else {
+            Add-FeedPage $page
+        }
+        Save-Reserve
         $state.Pages++
         $first = [regex]::Match($page, 'data-post="baneksru/(\d+)"')
-        if (!$queue.Count -and $first.Success -and $state.Pages -lt 6) {
+        if ($state.Pages -gt 1 -and $first.Success -and !$state.Backup -and $queue.Count -lt $reserveLimit) {
+            $state.ArchiveCursor = [long]$first.Groups[1].Value
+            [IO.File]::WriteAllText($cursorFile, [string]$state.ArchiveCursor)
+        }
+        if ($queue.Count -lt $reserveLimit -and $first.Success -and $state.Pages -lt 6) {
             $cursor = [long]$first.Groups[1].Value
+            if ($state.Pages -eq 1) { $cursor = [Math]::Min($cursor,$state.ArchiveCursor) }
             if ($cursor -lt $state.Cursor) {
                 $state.Cursor = $cursor
                 $state.Request = $client.GetStringAsync("https://t.me/s/baneksru?before=$cursor")
                 return
             }
         }
-    } catch { Write-Debug $_.Exception.Message }
+    } catch { $state.FetchFailed = $true }
+    if ($queue.Count -lt 5 -and !$state.Backup) {
+        $state.Backup = $true
+        $state.Request = $client.GetStringAsync('https://baneks.ru/random')
+        return
+    }
     $state.Request = $null
-    $window.FindName('RefreshJoke').IsEnabled = $true
-    Show-NextJoke
+    if ($queue.Count -lt 5) { $state.RetryAfter = $Now.AddMinutes(5) }
+    else { $state.RetryAfter = [DateTimeOffset]::MinValue }
+    if (!$like.IsEnabled -and $queue.Count) { Show-NextJoke }
 }
-$window.FindName('RefreshJoke').Add_Click({ Show-NextJoke })
+$window.FindName('RefreshJoke').Add_Click({
+    if (!$queue.Count) { $state.RetryAfter = [DateTimeOffset]::MinValue }
+    Show-NextJoke
+    Update-Joke ([DateTimeOffset]::Now)
+})
 
 if ($Verify) { Read-ShownHistory; Update-Joke ([DateTimeOffset]::Now) }
-$pin = $window.FindName('PinButton')
-$pin.Add_Checked({ $window.Topmost = $true })
-$pin.Add_Unchecked({ $window.Topmost = $false })
 
 if ($Verify) {
     [void]$window.ApplyTemplate()
     $window.Measure([Windows.Size]::new(248, 1000))
-    $pin = $window.FindName('PinButton')
-    if (!$window.Topmost -or !$pin.IsChecked) { throw 'Pin should start enabled.' }
-    $pin.SetCurrentValue([Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty, $false)
-    if ($window.Topmost) { throw 'Pin should switch off.' }
-    $pin.SetCurrentValue([Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty, $true)
-    if (!$window.Topmost) { throw 'Pin should switch on.' }
-    'Pin toggle verified.'
     if ($window.Width -ne 248 -or $photo.PixelWidth -le 0 -or $window.FindName('PhotoBorder').Background -ne $photoBrush) {
         throw 'Widget width or photo background failed.'
     }
     $boundary = [DateTimeOffset]::Parse('2026-12-03T08:00:00Z')
     Update-Joke ($boundary.AddSeconds(-1))
     $previousJoke = $jokeText.Text
-    $previousTime = $nextHourText.Text
     Update-Joke $boundary
-    if (!$previousJoke -or $previousJoke -eq $jokeText.Text -or $previousTime -eq $nextHourText.Text) {
+    if (!$previousJoke -or $previousJoke -eq $jokeText.Text) {
         throw 'Hourly rollover failed.'
     }
         $beforeRefresh = $jokeText.Text
@@ -297,6 +382,17 @@ if ($Verify) {
     Save-CurrentJoke
     if (([IO.File]::ReadAllText($favoriteFile) -split [regex]::Escape($separator)).Count -ne 2) { throw 'Second save failed' }
     [IO.File]::Delete($favoriteFile)
+    $jokeText.Text = 'Работа в офисе у директора'
+    Set-Reaction 1
+    $example = @('Экзамен в школе', 'Начальник на собеседовании')
+    if ((Select-Preferred $example) -ne $example[1]) { throw 'Like ranking failed' }
+    Set-Reaction -1
+    $votes.Clear(); $weights.Clear(); Read-Reactions
+    if ((Select-Preferred $example) -ne $example[0]) { throw 'Saved dislike ranking failed' }
+    Set-Reaction -1
+    if ([int]$weights['topic-work'] -ne 0) { throw 'Undo rating failed' }
+    [IO.File]::Delete($ratingsFile)
+    $jokeText.Text = $firstSaved
     $expectedCount = $shown.Count
     $shown.Clear()
     Read-ShownHistory
@@ -310,8 +406,8 @@ $window.Add_KeyDown({ if ($_.Key -eq 'Escape') { $window.Close() } })
 $timer = New-Object Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromSeconds(1)
 $timer.Add_Tick({
-    if ($speech.Playing -and $speech.Voice.WaitUntilDone(0)) { Reset-SpeechButton }
-    if ($window.IsVisible) { Update-Joke ([DateTimeOffset]::Now) }
+
+    if ($window.IsVisible -or $state.Request) { Update-Joke ([DateTimeOffset]::Now) }
     if ($showRequest.WaitOne(0)) {
         if ($window.IsVisible) {
             $state.Hour = -1
@@ -324,25 +420,29 @@ $timer.Add_Tick({
 })
 $dispatcher = $window.Dispatcher
 $window.Add_Closed({
-    Stop-JokeSpeech
+
     $timer.Stop()
     $dispatcher.BeginInvokeShutdown([Windows.Threading.DispatcherPriority]::Normal)
 })
 
 $trayMenu = [Windows.Forms.ContextMenuStrip]::new()
 $showHideItem = $trayMenu.Items.Add('Скрыть виджет')
+$pinItem = $trayMenu.Items.Add('Поверх всех окон')
+$pinItem.CheckOnClick = $true
+$pinItem.Checked = $window.Topmost
+$pinItem.Add_CheckedChanged({ $window.Topmost = $pinItem.Checked })
 $favoritesItem = $trayMenu.Items.Add('Избранное')
 $favoritesItem.Add_Click({
     if ([IO.File]::Exists($favoriteFile)) {
         Start-Process notepad.exe -ArgumentList ('"' + $favoriteFile + '"') -WindowStyle Normal
     } else {
-        [void][Windows.MessageBox]::Show('Нажми «В избранное» под понравившимся анекдотом.', 'Избранное пока пусто')
+        [void][Windows.MessageBox]::Show('Нажми ☆ под понравившимся анекдотом.', 'Избранное пока пусто')
     }
 })
 $exitItem = $trayMenu.Items.Add('Выход')
 $trayIcon = [Windows.Forms.NotifyIcon]::new()
 $trayIcon.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'joke.ico'), [Drawing.Size]::new(16, 16))
-$trayIcon.Text = 'Анекдот часа'
+$trayIcon.Text = 'Анекдоты'
 $trayIcon.ContextMenuStrip = $trayMenu
 
 function Switch-WidgetVisibility {
@@ -371,6 +471,11 @@ if ($Verify) {
         $window.Show()
         $window.FindName('CloseButton').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
         if ($window.IsVisible -or $showHideItem.Text -ne 'Показать виджет') { throw 'Tray hide failed.' }
+$initialPin = $window.Topmost
+$pinItem.PerformClick()
+if ($window.Topmost -eq $initialPin -or $pinItem.Checked -ne $window.Topmost) { throw 'Tray pin toggle failed' }
+$pinItem.PerformClick()
+if ($window.Topmost -ne $initialPin) { throw 'Tray pin restore failed' }
         $showHideItem.PerformClick()
         if (!$window.IsVisible -or $showHideItem.Text -ne 'Скрыть виджет') { throw 'Tray show failed.' }
         $exitItem.PerformClick()
@@ -399,7 +504,9 @@ try {
         $ownsMutex = $true
     }
     if ($ownsMutex) {
+        Read-Reactions
         Read-ShownHistory
+        Read-Reserve
         Update-Joke ([DateTimeOffset]::Now)
         $timer.Start()
         $trayIcon.Visible = $true
@@ -431,6 +538,13 @@ try {
     $mutex.Dispose()
     $showRequest.Dispose()
 }
+
+
+
+
+
+
+
 
 
 

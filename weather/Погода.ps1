@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, WindowsFormsIntegration, PresentationFramework, PresentationCore, WindowsBase
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $testMode = $env:MFI_WEATHER_WIDGET_TEST -eq '1'
@@ -25,12 +25,30 @@ if (!$testMode) {
 }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$forecastUrl = 'https://api.open-meteo.com/v1/forecast?latitude=56.8389&longitude=60.6057&current=temperature_2m,apparent_temperature,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Asia%2FYekaterinburg&forecast_days=7'
-$background = [Drawing.Color]::FromArgb(19, 28, 44)
-$card = [Drawing.Color]::FromArgb(28, 41, 61)
+$cityFile = Join-Path $PSScriptRoot 'city.json'
+$popularCities = @(
+    [pscustomobject]@{name='Екатеринбург';latitude=56.8389;longitude=60.6057}
+    [pscustomobject]@{name='Москва';latitude=55.7558;longitude=37.6173}
+    [pscustomobject]@{name='Санкт-Петербург';latitude=59.9343;longitude=30.3351}
+    [pscustomobject]@{name='Казань';latitude=55.7887;longitude=49.1221}
+    [pscustomobject]@{name='Новосибирск';latitude=55.0287;longitude=82.9069}
+)
+$currentCity = $popularCities[0]
+if (!$testMode -and [IO.File]::Exists($cityFile)) {
+    try {
+        $savedCity = [IO.File]::ReadAllText($cityFile) | ConvertFrom-Json
+        if ($savedCity.name -and $null -ne $savedCity.latitude -and $null -ne $savedCity.longitude) { $currentCity = $savedCity }
+    } catch { Write-Debug $_.Exception.Message }
+}
+function Get-ForecastUrl($city) {
+    $coords = [string]::Format([Globalization.CultureInfo]::InvariantCulture,'latitude={0}&longitude={1}', $city.latitude, $city.longitude)
+    "https://api.open-meteo.com/v1/forecast?${coords}&current=temperature_2m,apparent_temperature,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7"
+}
+$background = [Drawing.Color]::FromArgb(32, 30, 39)
+$card = [Drawing.Color]::FromArgb(50, 47, 58)
 $white = [Drawing.Color]::FromArgb(241, 247, 255)
 $muted = [Drawing.Color]::FromArgb(224, 236, 252)
-$blue = [Drawing.Color]::FromArgb(178, 221, 255)
+$blue = [Drawing.Color]::FromArgb(229, 220, 240)
 $locale = [Globalization.CultureInfo]::GetCultureInfo('ru-RU')
 
 function Format-Temperature($Value) {
@@ -197,50 +215,78 @@ public sealed class WeatherOutlineLabel : Label
 "@
 }
 
+$availableFonts = [Drawing.FontFamily]::Families.Name
+$textFont = if ($availableFonts -contains 'Segoe UI Variable Small') { 'Segoe UI Variable Small' } else { 'Segoe UI' }
+$displayFont = if ($availableFonts -contains 'Segoe UI Variable Display') { 'Segoe UI Variable Display' } else { 'Segoe UI' }
+
 function New-Label($Text, $X, $Y, $Width, $Height, $FontSize, $Color, $Bold = $false) {
     $label = New-Object WeatherOutlineLabel
     $label.Text = $Text
     $label.Bounds = New-Object Drawing.Rectangle($X, $Y, $Width, $Height)
     $label.ForeColor = $Color
     $style = if ($Bold) { [Drawing.FontStyle]::Bold } else { [Drawing.FontStyle]::Regular }
-    $label.Font = New-Object Drawing.Font('Segoe UI', $FontSize, $style)
+    $family = if ($FontSize -ge 11) { $displayFont } else { $textFont }
+    $label.Font = New-Object Drawing.Font($family, $FontSize, $style)
     return $label
 }
 
-function New-Button($Text, $Name, $X) {
-    $button = New-Object Windows.Forms.Button
-    $button.Text = $Text
-    $button.AccessibleName = $Name
-    $button.Bounds = New-Object Drawing.Rectangle($X, 8, 24, 24)
-    $button.UseVisualStyleBackColor = $false
-    $button.BackColor = [Drawing.ColorTranslator]::FromHtml('#354054')
-    $button.FlatAppearance.MouseOverBackColor = [Drawing.ColorTranslator]::FromHtml('#4C5971')
-    $button.FlatAppearance.MouseDownBackColor = [Drawing.ColorTranslator]::FromHtml('#64708C')
-    $button.ForeColor = [Drawing.Color]::White
-    $button.FlatStyle = 'Flat'
-    $button.FlatAppearance.BorderSize = 0
-    $button.Cursor = [Windows.Forms.Cursors]::Hand
-    $button.Font = New-Object Drawing.Font('Segoe MDL2 Assets', 9.75)
-    return $button
-}
-
 $form = New-Object Windows.Forms.Form
-$form.Text = 'Погода — Екатеринбург'
+$form.Text = ('Погода — ' + $currentCity.name)
 $form.FormBorderStyle = 'None'
-$form.ClientSize = New-Object Drawing.Size(248, 272)
+$form.ClientSize = New-Object Drawing.Size(248, 254)
 $form.BackColor = $background
 $artworkPath = Join-Path $PSScriptRoot 'anime-background.png'
-$artwork = $null
-if (Test-Path -LiteralPath $artworkPath -PathType Leaf) {
-    $sourceImage = [Drawing.Image]::FromFile($artworkPath)
-    try {
-        $artwork = [Drawing.Bitmap]::new($sourceImage)
-    } finally {
-        $sourceImage.Dispose()
+$artwork = [Drawing.Bitmap]::new(496, 508)
+$graphics = [Drawing.Graphics]::FromImage($artwork)
+try {
+    $graphics.SmoothingMode = 'AntiAlias'
+    $graphics.InterpolationMode = 'HighQualityBicubic'
+    $graphics.ScaleTransform(2, 2)
+    $windowBounds = [Drawing.Rectangle]::new(0, 0, 248, 254)
+    $graphics.Clear([Drawing.Color]::FromArgb(24, 33, 54))
+    if (Test-Path -LiteralPath $artworkPath -PathType Leaf) {
+        $illustration = [Drawing.Image]::FromFile($artworkPath)
+        try {
+            $scale = [Math]::Max(248 / $illustration.Width, 254 / $illustration.Height)
+            $width = $illustration.Width * $scale
+            $height = $illustration.Height * $scale
+            $graphics.DrawImage($illustration, [Drawing.RectangleF]::new(
+                (248 - $width) / 2, (254 - $height) / 2, $width, $height))
+        } finally { $illustration.Dispose() }
     }
-    $form.BackgroundImage = $artwork
-    $form.BackgroundImageLayout = 'Stretch'
-}
+
+    $shade = [Drawing.Color]::FromArgb(12, 19, 38)
+    $veil = [Drawing.Drawing2D.LinearGradientBrush]::new($windowBounds,
+        [Drawing.Color]::FromArgb(125, $shade), [Drawing.Color]::FromArgb(30, $shade), [Drawing.Drawing2D.LinearGradientMode]::Horizontal)
+    $forecast = [Drawing.Rectangle]::new(7, 111, 234, 138)
+    $glass = [Drawing.Drawing2D.LinearGradientBrush]::new($forecast,
+        [Drawing.Color]::FromArgb(100, 63, 83, 119), [Drawing.Color]::FromArgb(165, 15, 25, 50), [Drawing.Drawing2D.LinearGradientMode]::Vertical)
+    $edge = [Drawing.Pen]::new([Drawing.Color]::FromArgb(75, 221, 235, 255))
+    $divider = [Drawing.Pen]::new([Drawing.Color]::FromArgb(47, 221, 235, 255))
+    $path = [Drawing.Drawing2D.GraphicsPath]::new()
+    try {
+        $graphics.FillRectangle($veil, $windowBounds)
+        $path.AddArc(7, 111, 22, 22, 180, 90)
+        $path.AddArc(219, 111, 22, 22, 270, 90)
+        $path.AddArc(219, 227, 22, 22, 0, 90)
+        $path.AddArc(7, 227, 22, 22, 90, 90)
+        $path.CloseFigure()
+        $graphics.FillPath($glass, $path)
+        $graphics.DrawPath($edge, $path)
+        for ($i = 0; $i -lt 6; $i++) {
+            $y = 133 + 19 * $i
+            $graphics.DrawLine($divider, 14, $y, 234, $y)
+        }
+    } finally {
+        $path.Dispose()
+        $divider.Dispose()
+        $edge.Dispose()
+        $glass.Dispose()
+        $veil.Dispose()
+    }
+} finally { $graphics.Dispose() }
+$form.BackgroundImage = $artwork
+$form.BackgroundImageLayout = 'Stretch'
 $form.StartPosition = 'Manual'
 $form.ShowInTaskbar = $false
 $form.AutoScaleMode = 'Dpi'
@@ -251,7 +297,7 @@ $form.KeyPreview = $true
 function Set-WidgetCorners {
     $width = $form.ClientSize.Width
     $height = $form.ClientSize.Height
-    $diameter = [Math]::Min([Math]::Min($width, $height), [int][Math]::Round($width * 30 / 248))
+    $diameter = [Math]::Min([Math]::Min($width, $height), [int][Math]::Round($width * 40 / 248))
     if ($diameter -lt 2) { return }
 
     $path = [Drawing.Drawing2D.GraphicsPath]::new()
@@ -271,34 +317,62 @@ function Set-WidgetCorners {
 $form.Add_ClientSizeChanged({ Set-WidgetCorners })
 Set-WidgetCorners
 
-$title = New-Label 'Екатеринбург' 11 8 148 23 11 $white $true
+$title = New-Label ([string]$currentCity.name) 11 8 139 23 11 $white $true
+$title.AutoEllipsis = $true
 $title.Cursor = [Windows.Forms.Cursors]::SizeAll
-$refreshButton = New-Button ([char]0xE72C) 'Обновить погоду' 162
-$pinButton = New-Button ([char]0xE718) 'Поверх окон' 188
-$closeButton = New-Button ([char]0xE711) 'Свернуть в трей' 214
-$temperature = New-Label '—°' 10 31 228 39 26 $white $true
-$conditions = New-Label 'Загружаем прогноз…' 12 72 224 23 10 $blue $true
-$detail = New-Label '' 12 97 142 14 8 $muted $true
-$heading = New-Label 'ПРОГНОЗ НА 7 ДНЕЙ' 12 113 224 14 8 $muted $true
-$status = New-Label '' 12 252 224 16 8 $muted
-foreach ($label in @($title, $temperature, $conditions, $detail, $heading, $status)) {
+$temperature = New-Label '—°' 11 28 227 43 29 $white
+$conditions = New-Label 'Загружаем прогноз…' 12 71 224 21 10 $blue $true
+$detail = New-Label '' 12 92 142 19 8 $muted $true
+foreach ($label in @($title, $temperature, $conditions, $detail)) {
     $label.BackColor = [Drawing.Color]::Transparent
 }
-$form.Controls.AddRange(@($title, $refreshButton, $pinButton, $closeButton, $temperature, $conditions, $detail, $heading, $status))
+$toolbarMarkup = @"
+<StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            Orientation="Horizontal" Background="Transparent" UseLayoutRounding="True">
+    <StackPanel.Resources>
+<Style x:Key="Tool" TargetType="{x:Type ButtonBase}" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+            <Setter Property="Width" Value="24"/><Setter Property="Height" Value="24"/>
+            <Setter Property="Margin" Value="2,0,0,0"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#66595967"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="{x:Type ButtonBase}">
+              <Border CornerRadius="9" Background="{TemplateBinding Background}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            </ControlTemplate></Setter.Value></Setter>
+            <Style.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#4C5971"/></Trigger>
+              <Trigger Property="ToggleButton.IsChecked" Value="True"><Setter Property="Background" Value="#7560AD"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#64708C"/></Trigger>
+            </Style.Triggers>
+          </Style>
+    </StackPanel.Resources>
+    <Button Name="CityButton" Style="{StaticResource Tool}" Content="&#xE707;" ToolTip="Выбрать город" AutomationProperties.Name="Выбрать город"/>
+    <Button Name="RefreshButton" Style="{StaticResource Tool}" Content="&#xE72C;" ToolTip="Обновить погоду" AutomationProperties.Name="Обновить погоду"/>
+    <Button Name="CloseButton" Style="{StaticResource Tool}" Content="&#xE711;" ToolTip="Свернуть в трей" AutomationProperties.Name="Свернуть в трей"/>
+</StackPanel>
+"@
+$toolbar = [Windows.Markup.XamlReader]::Parse($toolbarMarkup)
+$cityButton = $toolbar.FindName('CityButton')
+$refreshButton = $toolbar.FindName('RefreshButton')
+$closeButton = $toolbar.FindName('CloseButton')
+$toolbarHost = [Windows.Forms.Integration.ElementHost]::new()
+$toolbarHost.Bounds = [Drawing.Rectangle]::new(158, 8, 78, 24)
+$toolbarHost.BackColorTransparent = $true
+$toolbarHost.Child = $toolbar
+
+$form.Controls.AddRange(@($title, $toolbarHost, $temperature, $conditions, $detail))
 
 $tooltips = New-Object Windows.Forms.ToolTip
 $tooltips.SetToolTip($title, 'Потяните за заголовок, чтобы переместить виджет')
-$tooltips.SetToolTip($refreshButton, 'Обновить погоду')
-$tooltips.SetToolTip($pinButton, 'Закрепить поверх окон')
-$tooltips.SetToolTip($closeButton, 'Свернуть в трей')
 
 $rows = for ($index = 0; $index -lt 7; $index++) {
     $panel = New-Object Windows.Forms.Panel
-    $panel.Bounds = New-Object Drawing.Rectangle(11, (127 + $index * 17), 226, 17)
+    $panel.Bounds = New-Object Drawing.Rectangle(11, (115 + $index * 19), 226, 19)
     $panel.BackColor = [Drawing.Color]::Transparent
-    $day = New-Label '' 1 0 56 17 9 $white $true
-    $summary = New-Label '—' 58 0 88 17 8 $muted
-    $range = New-Label '— / —' 147 0 79 17 9 $white $true
+    $day = New-Label '' 1 0 61 19 8.5 $white $true
+    $summary = New-Label '—' 62 0 85 19 8 $muted
+    $range = New-Label '— / —' 147 0 79 19 8.5 $white $true
     foreach ($label in @($day, $summary, $range)) {
         $label.BackColor = [Drawing.Color]::Transparent
     }
@@ -375,9 +449,8 @@ function Update-Display($Forecast) {
         $low = Format-Temperature $Forecast.daily.temperature_2m_min[$index]
         $rows[$index].Range.Text = "$high / $low"
     }
-    $yekaterinburgTime = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'Ekaterinburg Standard Time')
-    $state.Updated = $yekaterinburgTime.ToString('HH:mm')
-    $status.Text = 'Open-Meteo · обновлено в ' + $state.Updated
+    $state.Updated = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromSeconds([double]$Forecast.utc_offset_seconds)).ToString('HH:mm')
+    $trayIcon.Text = $form.Text.Substring(0, [Math]::Min(63, $form.Text.Length))
 }
 
 function Stop-Request {
@@ -387,27 +460,27 @@ function Stop-Request {
     }
     $state.Client = $null
     $state.Task = $null
-    $refreshButton.Enabled = $true
+    $refreshButton.IsEnabled = $true
 }
 
 function Show-LoadError {
     if ($state.Updated) {
-        $status.Text = 'Нет связи · данные на ' + $state.Updated
+        $trayIcon.Text = 'Нет связи · данные на ' + $state.Updated
     } else {
         $conditions.Text = 'Не удалось загрузить погоду'
-        $status.Text = 'Проверьте интернет или нажмите ↻'
+        $trayIcon.Text = 'Погода · нет связи'
     }
 }
 
 function Start-Refresh {
     if ($null -ne $state.Task) { return }
     $state.Started = [DateTime]::UtcNow
-    $refreshButton.Enabled = $false
+    $refreshButton.IsEnabled = $false
     try {
         $state.Client = New-Object Net.WebClient
         $state.Client.Encoding = [Text.Encoding]::UTF8
-        $state.Task = $state.Client.DownloadStringTaskAsync([Uri]$forecastUrl)
-        $status.Text = 'Обновление…'
+        $state.Task = $state.Client.DownloadStringTaskAsync([Uri](Get-ForecastUrl $script:currentCity))
+
     } catch {
         Stop-Request
         Show-LoadError
@@ -453,15 +526,102 @@ $title.Add_MouseMove({
     }
 })
 $title.Add_MouseUp({ $state.DragStart = $null; $title.Capture = $false })
+function Select-WeatherCity {
+    $dialog = [Windows.Forms.Form]::new()
+    $dialog.Text = 'Выбрать город'
+    $dialog.StartPosition = 'CenterParent'
+    $dialog.FormBorderStyle = 'FixedDialog'
+    $dialog.MaximizeBox = $dialog.MinimizeBox = $false
+    $dialog.ClientSize = [Drawing.Size]::new(360,270)
+    $dialog.BackColor = $background
+    $dialog.ForeColor = $white
+    $query = [Windows.Forms.TextBox]::new()
+    $query.SetBounds(12,14,245,26)
+    $query.AccessibleName = 'Название города'
+    $search = [Windows.Forms.Button]::new()
+    $search.Text = 'Найти'
+    $search.SetBounds(265,12,82,27)
+    $list = [Windows.Forms.ListBox]::new()
+    $list.SetBounds(12,50,335,150)
+    $list.AccessibleName = 'Города'
+    $matchesByIndex = [Collections.Generic.List[object]]::new()
+    $message = [Windows.Forms.Label]::new()
+    $message.SetBounds(12,200,335,28)
+    $message.Text = 'Выберите из списка или введите название.'
+    $apply = [Windows.Forms.Button]::new()
+    $apply.Text = 'Выбрать'
+    $apply.SetBounds(245,232,102,27)
+    foreach ($button in @($apply,$search)) { $button.FlatStyle='Flat'; $button.BackColor=$card }
+    $dialog.Controls.AddRange(@($query,$search,$list,$message,$apply))
+    $dialog.AcceptButton = $search
+    $lookup = @{Task=$null; Started=[datetime]::MinValue}
+    $timer = [Windows.Forms.Timer]::new()
+    $timer.Interval = 150
+    $web = [Net.WebClient]::new()
+    $web.Encoding = [Text.Encoding]::UTF8
+    foreach ($city in $popularCities) {
+        $matchesByIndex.Add($city)
+        [void]$list.Items.Add([string]$city.name)
+    }
+    $list.SelectedIndex=0
+    $search.Add_Click({
+        $name = $query.Text.Trim()
+        if ($name.Length -lt 2) { $message.Text='Введите хотя бы две буквы.'; return }
+        $search.Enabled=$false
+        $list.Items.Clear()
+        $matchesByIndex.Clear()
+        $message.Text='Поиск…'
+        $lookup.Started=[datetime]::UtcNow
+        $lookup.Task=$web.DownloadStringTaskAsync([Uri]('https://geocoding-api.open-meteo.com/v1/search?count=20&language=ru&name='+[Uri]::EscapeDataString($name)))
+        $timer.Start()
+    })
+    $timer.Add_Tick({
+        if (!$lookup.Task.IsCompleted) {
+            if (([datetime]::UtcNow-$lookup.Started).TotalSeconds -gt 12) { $web.CancelAsync() }
+            return
+        }
+        $timer.Stop()
+        $search.Enabled=$true
+        try {
+            $data=$lookup.Task.GetAwaiter().GetResult() | ConvertFrom-Json
+            foreach ($city in $data.results) {
+                $label=(@($city.name,$city.admin1,$city.country) | Where-Object {$_}) -join ', '
+                $matchesByIndex.Add($city)
+                [void]$list.Items.Add($label)
+            }
+            if ($list.Items.Count) { $list.SelectedIndex=0; $message.Text='Выберите город.' }
+            else { $message.Text='Совпадений нет. Уточните название.' }
+        } catch { $message.Text='Поиск недоступен. Проверьте соединение.' }
+    })
+    $confirm = { if ($list.SelectedItem) { $dialog.DialogResult='OK' } }
+    $apply.Add_Click($confirm)
+    $list.Add_DoubleClick($confirm)
+    try {
+        if ($dialog.ShowDialog($form) -ne 'OK') { return }
+        $city=$matchesByIndex[$list.SelectedIndex]
+        $selection=[ordered]@{name=$city.name;latitude=$city.latitude;longitude=$city.longitude}
+        [IO.File]::WriteAllText($cityFile,($selection | ConvertTo-Json -Compress))
+        Stop-Request
+        $script:currentCity=$selection
+        $title.Text=$selection.name
+        $form.Text='Погода — '+$selection.name
+        $trayIcon.Text=$form.Text.Substring(0,[Math]::Min(63,$form.Text.Length))
+        $state.Updated=''
+        $temperature.Text='—°'
+        $conditions.Text='Загружаем прогноз…'
+        $detail.Text=''
+        foreach ($row in $rows) { $row.Day.Text=''; $row.Summary.Text='—'; $row.Range.Text='— / —' }
+        Start-Refresh
+    } finally { $timer.Dispose(); $web.Dispose(); $dialog.Dispose() }
+}
+$cityButton.Add_Click({ Select-WeatherCity })
 $refreshButton.Add_Click({ Start-Refresh })
-$pinButton.Add_Click({
-    $form.TopMost = -not $form.TopMost
-    $pinButton.BackColor = [Drawing.ColorTranslator]::FromHtml($(if ($form.TopMost) { '#555BA1' } else { '#354054' }))
-    $pinButton.ForeColor = [Drawing.Color]::White
-    $tooltips.SetToolTip($pinButton, $(if ($form.TopMost) { 'Открепить от верхнего слоя' } else { 'Закрепить поверх окон' }))
-})
 $trayMenu = New-Object Windows.Forms.ContextMenuStrip
 $toggleItem = $trayMenu.Items.Add('Скрыть виджет')
+$pinItem = $trayMenu.Items.Add('Поверх всех окон')
+$pinItem.CheckOnClick = $true
+$pinItem.Checked = $form.TopMost
+$pinItem.Add_CheckedChanged({ $form.TopMost = $pinItem.Checked })
 $exitItem = $trayMenu.Items.Add('Выйти')
 $trayIcon = New-Object Windows.Forms.NotifyIcon
 $state.TrayWeather = 'partly'
@@ -504,6 +664,7 @@ $showTimer.Add_Tick({
     }
 })
 $form.Add_Shown({
+    if ($testMode) { return }
     $pollTimer.Start()
     $refreshTimer.Start()
     $showTimer.Start()
@@ -526,7 +687,7 @@ try {
             }
         }
         $flags = [Windows.Forms.TextFormatFlags]'SingleLine, NoPadding, NoPrefix'
-        $labels = @($conditions) + @($rows | ForEach-Object { $_.Day; $_.Summary; $_.Range })
+        $labels = @($conditions, $detail) + @($rows | ForEach-Object { $_.Day; $_.Summary; $_.Range })
         foreach ($label in $labels) {
             $size = [Windows.Forms.TextRenderer]::MeasureText($label.Text, $label.Font, [Drawing.Size]::Empty, $flags)
             if ($size.Width -gt ($label.ClientSize.Width - 2) -or $size.Height -gt ($label.ClientSize.Height - 2)) {
@@ -534,9 +695,13 @@ try {
             }
         }
 
-        if ($status.Text -notlike 'Нет связи*' -or $temperature.Text -ne '-7°') { throw 'Проверка состояния без сети не прошла.' }
-        $pinButton.PerformClick()
-        if ($form.ShowInTaskbar -or $trayIcon.ContextMenuStrip.Items.Count -ne 2) {
+        if ($trayIcon.Text -notlike 'Нет связи*' -or $temperature.Text -ne '-7°') { throw 'Проверка состояния без сети не прошла.' }
+        $initialPin = $form.TopMost
+$pinItem.PerformClick()
+if ($form.TopMost -eq $initialPin -or $pinItem.Checked -ne $form.TopMost) { throw 'Tray pin toggle failed' }
+$pinItem.PerformClick()
+if ($form.TopMost -ne $initialPin) { throw 'Tray pin restore failed' }
+        if ($form.ShowInTaskbar -or $trayIcon.ContextMenuStrip.Items.Count -ne 3) {
             throw 'Проверка меню в трее не прошла.'
         }
         if ($form.Region.IsVisible(0, 0) -or !$form.Region.IsVisible(124, 136)) {
@@ -549,6 +714,39 @@ try {
                 throw 'Проверка значка погоды не прошла.'
             }
         }
+        $form.Location = [Drawing.Point]::new(-10000, -10000)
+        $form.Show()
+        $form.Opacity = 1
+        $toolbar.UpdateLayout()
+        foreach ($button in @($cityButton, $refreshButton, $closeButton)) {
+            [void]$button.ApplyTemplate()
+            if ($button.Width -ne 24 -or $button.Style -ne $toolbar.Resources['Tool'] -or !$button.Template) {
+                throw 'Шаблон кнопки из «Анекдота часа» не применился.'
+            }
+        }
+        $image = [Windows.Media.Imaging.RenderTargetBitmap]::new(78, 24, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
+        $image.Render($toolbar)
+        [byte[]]$pixels = New-Object byte[] (78 * 24 * 4)
+        $image.CopyPixels($pixels, 78 * 4, 0)
+        for ($column = 0; $column -lt 3; $column++) {
+            $brightPixels = 0
+            for ($y = 4; $y -lt 20; $y++) {
+                for ($x = $column * 26 + 5; $x -lt $column * 26 + 22; $x++) {
+                    $offset = ($y * 78 + $x) * 4
+                    if ($pixels[$offset] -gt 220 -and $pixels[$offset + 1] -gt 220 -and $pixels[$offset + 2] -gt 220) { $brightPixels++ }
+                }
+            }
+            if ($brightPixels -lt 4) { throw "Значок кнопки не отрисовался: $column" }
+        }
+
+        $clickTest = @{ Refresh = $false }
+        $refreshButton.Add_Click({ $clickTest.Refresh = $true })
+        $state.Task = 'test'
+        $refreshButton.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        $state.Task = $null
+        if (!$clickTest.Refresh) { throw 'Кнопка обновления не сработала' }
+        $closeButton.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        if ($form.Visible) { throw 'Кнопка сворачивания не сработала' }
         Write-Output 'Widget smoke test passed.'
     } else {
         $trayIcon.Visible = $true
@@ -569,5 +767,8 @@ try {
     $form.Dispose()
     if ($artwork) { $artwork.Dispose() }
 }
+
+
+
 
 
